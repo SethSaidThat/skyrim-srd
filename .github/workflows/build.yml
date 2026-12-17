@@ -1,0 +1,47 @@
+name: Build SoundRecordDistributor
+
+# Modhold build of doodlum/skyrim-srd with the F2152 region sound fix.
+on:
+  push:
+    branches:
+      - hold-f2152-region-sounds
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up vcpkg (the repository's builtin-baseline)
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgGitCommitId: ee12231b20c95013c6638d845d04c91559a1d1ff
+
+      - name: Configure
+        shell: pwsh
+        run: cmake -S . --preset=skyrim
+
+      - name: Build
+        shell: pwsh
+        run: cmake --build build/skyrim --config Release
+
+      - name: List output
+        shell: pwsh
+        run: Get-ChildItem -Recurse build/skyrim -Include SoundRecordDistributor.dll,SoundRecordDistributor.pdb | Select-Object FullName, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SoundRecordDistributor
+          path: |
+            build/skyrim/**/SoundRecordDistributor.dll
+            build/skyrim/**/SoundRecordDistributor.pdb
+            COPYING
+            EXCEPTIONS.md
+            LICENSE
+          if-no-files-found: error

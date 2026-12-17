@@ -411,7 +411,7 @@ stl::enumeration<RE::TESRegionDataSound::Sound::Flag, std::uint32_t> DataStorage
 	return flags;
 }
 
-RE::TESRegionDataSound::Sound* GetOrCreateSound(bool& aout_created, RE::BSTArray<RE::TESRegionDataSound::Sound*> a_sounds, RE::BGSSoundDescriptorForm* a_soundDescriptor)
+RE::TESRegionDataSound::Sound* GetOrCreateSound(bool& aout_created, const RE::BSTArray<RE::TESRegionDataSound::Sound*>& a_sounds, RE::BGSSoundDescriptorForm* a_soundDescriptor)
 {
 	for (auto sound : a_sounds) {
 		if (sound->sound == a_soundDescriptor) {
@@ -420,8 +420,9 @@ RE::TESRegionDataSound::Sound* GetOrCreateSound(bool& aout_created, RE::BSTArray
 		}
 	}
 	aout_created = true;
-	auto soundRecord = new RE::TESRegionDataSound::Sound;
-	return a_sounds.emplace_back(soundRecord);
+	// The game frees every entry of TESRegionDataSound::sounds through its own MemoryManager (TESRegionDataSound
+	// destructor, 0x10 bytes each), so allocate new entries there too, zeroed. The caller adds it to the array.
+	return RE::calloc<RE::TESRegionDataSound::Sound>(1);
 }
 
 void DataStorage::RunConfig(json& a_jsonData)
@@ -466,6 +467,10 @@ void DataStorage::RunConfig(json& a_jsonData)
 							bool created;
 							std::list<std::string> changes;
 							auto soundRecord = GetOrCreateSound(created, regionDataEntry->sounds, sound);
+							if (!soundRecord) {
+								logger::error("	Could not allocate a region sound for {}", FormUtil::GetIdentifierFromForm(regn));
+								continue;
+							}
 							soundRecord->sound = sound;
 
 							if (rdsa.contains("Flags")) {
@@ -483,7 +488,10 @@ void DataStorage::RunConfig(json& a_jsonData)
 								changes.emplace_back("Chance");
 							}
 
-							regionDataEntry->sounds.emplace_back(soundRecord);
+							// Only a new entry goes into the array: an existing one is already there, and adding it again
+							// makes the game free it twice when it clears its data.
+							if (created)
+								regionDataEntry->sounds.emplace_back(soundRecord);
 							InsertConflictInformationRegions(regn, sound, changes);
 						}
 					}
